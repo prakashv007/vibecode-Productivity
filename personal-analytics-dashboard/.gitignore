@@ -1,0 +1,16 @@
+# System Files
+.DS_Store
+Thumbs.db
+
+# Gemini/Antigravity Data
+.gemini/
+.agent/
+brain/
+
+# IDE/Editor
+.vscode/
+.idea/
+
+# Node (in case you use it later)
+node_modules/
+npm-debug.log

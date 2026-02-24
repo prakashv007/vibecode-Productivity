@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ultima Productivity | Dashboard</title>
+    <!-- Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="dark-mode">
+    <div id="app" class="app-container">
+        <!-- Sidebar for Desktop -->
+        <aside class="sidebar glass" id="sidebar">
+            <div class="sidebar-header">
+                <div class="logo">
+                    <div class="logo-icon"><i class="fas fa-bolt"></i></div>
+                    <span class="logo-text">Ultima</span>
+                </div>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-item active" data-tab="home">
+                    <i class="fas fa-home"></i> <span>Home</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="focus">
+                    <i class="fas fa-bullseye"></i> <span>Focus</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="trackers">
+                    <i class="fas fa-clock"></i> <span>Trackers</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="money">
+                    <i class="fas fa-wallet"></i> <span>Money</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="analytics">
+                    <i class="fas fa-chart-line"></i> <span>Analytics</span>
+                </a>
+                <a href="#" class="nav-item" data-tab="extra">
+                    <i class="fas fa-star"></i> <span>More</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <button id="theme-toggle" class="theme-toggle-btn">
+                    <i class="fas fa-moon"></i>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="top-bar">
+                <h1 id="page-title">Dashboard</h1>
+                <div class="user-profile">
+                    <button class="theme-toggle-btn top-theme-toggle" id="theme-toggle-mobile">
+                        <i class="fas fa-moon"></i>
+                    </button>
+                    <div class="streak-badge">
+                        <i class="fas fa-fire"></i> <span id="streak-count">0</span>
+                    </div>
+                </div>
+            </header>
+
+            <div id="tab-content" class="tab-content">
+                <!-- Content will be dynamically injected here -->
+            </div>
+        </main>
+
+        <!-- Mobile Navigation -->
+        <nav class="bottom-nav glass">
+            <a href="#" class="nav-item active" data-tab="home"><i class="fas fa-home"></i></a>
+            <a href="#" class="nav-item" data-tab="focus"><i class="fas fa-bullseye"></i></a>
+            <a href="#" class="nav-item" data-tab="trackers"><i class="fas fa-clock"></i></a>
+            <a href="#" class="nav-item" data-tab="money"><i class="fas fa-wallet"></i></a>
+            <a href="#" class="nav-item" data-tab="analytics"><i class="fas fa-chart-line"></i></a>
+            <a href="#" class="nav-item" data-tab="extra"><i class="fas fa-star"></i></a>
+        </nav>
+    </div>
+
+    <!-- Scripts -->
+    <script src="js/utils.js"></script>
+    <script src="js/store.js"></script>
+    <script src="js/components.js"></script>
+    <script src="js/app.js"></script>
+</body>
+
+</html>

@@ -12,7 +12,7 @@ const Utils = {
         }).format(amount);
     },
 
-    // Format time
+    // Format time (seconds to HH:MM:SS)
     formatTime(seconds) {
         const hrs = Math.floor(seconds / 3600);
         const mins = Math.floor((seconds % 3600) / 60);
@@ -22,6 +22,23 @@ const Utils = {
 
     // Generate unique ID
     uuid() {
-        return Math.random().toString(36).substr(2, 9);
+        return Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
+    },
+
+    // Debounce utility for auto-save
+    debounce(fn, delay) {
+        let timer;
+        return function (...args) {
+            clearTimeout(timer);
+            timer = setTimeout(() => fn.apply(this, args), delay);
+        };
+    },
+
+    // Get time-based greeting
+    getGreeting() {
+        const hour = new Date().getHours();
+        if (hour < 12) return 'Good morning';
+        if (hour < 17) return 'Good afternoon';
+        return 'Good evening';
     }
 };

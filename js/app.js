@@ -1,20 +1,25 @@
 /**
- * Main Application
+ * Main Application - Ultima Productivity Dashboard
+ * Fully functional with all event handlers and data persistence
  */
 
-document.addEventListener('DOMContentLoaded', () => {
-    // Initialize Store
+document.addEventListener('DOMContentLoaded', async () => {
+    // Try loading data from Firestore first (for cross-device sync)
+    await Store.loadFromCloud();
+
+    // Initialize local defaults if needed
     Store.init();
 
     // App State
     const App = {
         currentTab: 'home',
         data: {
-            user: Store.load(Store.KEYS.USER_DATA),
-            tasks: Store.load(Store.KEYS.TASKS),
-            topics: Store.load(Store.KEYS.TOPICS),
-            money: Store.load(Store.KEYS.MONEY),
-            sleep: Store.load(Store.KEYS.SLEEP),
+            user: Store.load(Store.KEYS.USER_DATA) || Store.getInitialState().user,
+            tasks: Store.load(Store.KEYS.TASKS) || [],
+            topics: Store.load(Store.KEYS.TOPICS) || [],
+            money: Store.load(Store.KEYS.MONEY) || { transactions: [], budget: 0, todaySpent: 0 },
+            sleep: Store.load(Store.KEYS.SLEEP) || { logs: [] },
+            notes: Store.load(Store.KEYS.NOTES) || {},
             timers: {
                 focus: { elapsed: 0, isRunning: false, lastTick: null },
                 pomo: { remaining: 1500, isRunning: false, lastTick: null }
@@ -73,8 +78,15 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             // Update Title
-            const title = tabId.charAt(0).toUpperCase() + tabId.slice(1);
-            document.getElementById('page-title').innerText = title;
+            const titles = {
+                home: 'Dashboard',
+                focus: 'Focus',
+                trackers: 'Trackers',
+                money: 'Money',
+                analytics: 'Analytics',
+                extra: 'More'
+            };
+            document.getElementById('page-title').innerText = titles[tabId] || tabId.charAt(0).toUpperCase() + tabId.slice(1);
 
             // Render
             this.renderTab(tabId);
@@ -87,7 +99,7 @@ document.addEventListener('DOMContentLoaded', () => {
             switch (tabId) {
                 case 'home':
                     container.innerHTML = Components.homeView(this.data);
-                    Components.initCharts();
+                    Components.initCharts(this.data);
                     break;
                 case 'focus':
                     // Ensure activeTopicId is set
@@ -98,16 +110,17 @@ document.addEventListener('DOMContentLoaded', () => {
                     break;
                 case 'money':
                     container.innerHTML = Components.moneyView(this.data);
+                    this.bindMoneyEvents();
                     break;
                 case 'trackers':
                     container.innerHTML = Components.trackersView(this.data);
-                    Components.initTrackerCharts();
+                    Components.initTrackerCharts(this.data);
                     this.bindSleepEvents();
                     break;
                 case 'analytics':
                     container.innerHTML = Components.analyticsView(this.data);
-                    Components.initTrendChart();
-                    Components.initDistributionChart();
+                    Components.initTrendChart(this.data);
+                    Components.initDistributionChart(this.data);
                     Components.initSleepChart(this.data);
                     break;
                 case 'extra':
@@ -124,14 +137,113 @@ document.addEventListener('DOMContentLoaded', () => {
             this.updateTimerDisplay('focus');
         },
 
+        // ─── FOCUS TAB EVENTS ───────────────────────────
         bindFocusEvents() {
             // Topic switching
             document.querySelectorAll('.topic-tab').forEach(tab => {
-                tab.addEventListener('click', () => {
+                tab.addEventListener('click', (e) => {
+                    // Don't switch topic if clicking the delete button
+                    if (e.target.closest('.delete-topic')) return;
+                    // Save current notes before switching
+                    this.saveCurrentNotes();
                     this.data.activeTopicId = tab.getAttribute('data-topic-id');
                     this.renderFocus();
                 });
             });
+
+            // DELETE TOPIC
+            document.querySelectorAll('.delete-topic').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const topicId = btn.getAttribute('data-topic-id');
+                    const topic = this.data.topics.find(t => t.id === topicId);
+                    if (topic && confirm(`Delete topic "${topic.name}" and all its tasks?`)) {
+                        // Remove topic
+                        this.data.topics = this.data.topics.filter(t => t.id !== topicId);
+                        Store.save(Store.KEYS.TOPICS, this.data.topics);
+                        // Remove associated tasks
+                        this.data.tasks = this.data.tasks.filter(t => t.topicId !== topicId);
+                        Store.save(Store.KEYS.TASKS, this.data.tasks);
+                        // Remove associated notes
+                        delete this.data.notes[topicId];
+                        Store.save(Store.KEYS.NOTES, this.data.notes);
+                        // Switch to first remaining topic or clear
+                        this.data.activeTopicId = this.data.topics.length > 0 ? this.data.topics[0].id : null;
+                        this.renderFocus();
+                    }
+                });
+            });
+
+            // ADD TOPIC
+            const addTopicBtn = document.querySelector('.add-topic-btn');
+            if (addTopicBtn) {
+                addTopicBtn.addEventListener('click', () => {
+                    this.showTopicModal();
+                });
+            }
+
+            // ADD TASK
+            const addTodoBtn = document.querySelector('.add-todo-btn');
+            const todoInput = document.querySelector('.todo-input');
+            if (addTodoBtn && todoInput) {
+                const addTask = () => {
+                    const text = todoInput.value.trim();
+                    if (text) {
+                        const newTask = {
+                            id: Utils.uuid(),
+                            text: text,
+                            completed: false,
+                            topicId: this.data.activeTopicId,
+                            today: true,
+                            createdAt: new Date().toISOString()
+                        };
+                        this.data.tasks.push(newTask);
+                        Store.save(Store.KEYS.TASKS, this.data.tasks);
+                        this.renderFocus();
+                    }
+                };
+
+                addTodoBtn.addEventListener('click', addTask);
+                todoInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') addTask();
+                });
+            }
+
+            // TOGGLE TASK COMPLETION
+            document.querySelectorAll('.todo-item input[type="checkbox"]').forEach((checkbox, index) => {
+                checkbox.addEventListener('change', () => {
+                    const topicTasks = this.data.tasks.filter(t => t.topicId === this.data.activeTopicId);
+                    if (topicTasks[index]) {
+                        topicTasks[index].completed = checkbox.checked;
+                        Store.save(Store.KEYS.TASKS, this.data.tasks);
+                        this.renderFocus();
+                    }
+                });
+            });
+
+            // DELETE TASK
+            document.querySelectorAll('.delete-todo').forEach((btn, index) => {
+                btn.addEventListener('click', () => {
+                    const topicTasks = this.data.tasks.filter(t => t.topicId === this.data.activeTopicId);
+                    if (topicTasks[index]) {
+                        const taskId = topicTasks[index].id;
+                        this.data.tasks = this.data.tasks.filter(t => t.id !== taskId);
+                        Store.save(Store.KEYS.TASKS, this.data.tasks);
+                        this.renderFocus();
+                    }
+                });
+            });
+
+            // NOTES PERSISTENCE
+            const textarea = document.querySelector('.notes-card textarea');
+            if (textarea) {
+                // Load saved notes for this topic
+                textarea.value = this.data.notes[this.data.activeTopicId] || '';
+                textarea.addEventListener('input', Utils.debounce(() => {
+                    this.data.notes[this.data.activeTopicId] = textarea.value;
+                    Store.save(Store.KEYS.NOTES, this.data.notes);
+                }, 500));
+            }
 
             // Timer Controls
             const startBtn = document.querySelector('.start-timer');
@@ -147,12 +259,177 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (resetBtn) {
                 resetBtn.addEventListener('click', () => {
+                    // Save elapsed time to the active topic
+                    if (this.data.timers.focus.elapsed > 0 && this.data.activeTopicId) {
+                        const topic = this.data.topics.find(t => t.id === this.data.activeTopicId);
+                        if (topic) {
+                            topic.time = (topic.time || 0) + this.data.timers.focus.elapsed;
+                            Store.save(Store.KEYS.TOPICS, this.data.topics);
+                        }
+                    }
                     this.resetTimer('focus');
                     if (startBtn) this.updateBtnState(startBtn, false);
                 });
             }
         },
 
+        saveCurrentNotes() {
+            const textarea = document.querySelector('.notes-card textarea');
+            if (textarea && this.data.activeTopicId) {
+                this.data.notes[this.data.activeTopicId] = textarea.value;
+                Store.save(Store.KEYS.NOTES, this.data.notes);
+            }
+        },
+
+        // ─── TOPIC CREATE MODAL ────────────────────────
+        showTopicModal() {
+            // Remove any existing modal
+            const existing = document.getElementById('topic-modal');
+            if (existing) existing.remove();
+
+            const icons = [
+                { icon: 'book', label: 'Book' },
+                { icon: 'code', label: 'Code' },
+                { icon: 'graduation-cap', label: 'Study' },
+                { icon: 'flask', label: 'Science' },
+                { icon: 'calculator', label: 'Math' },
+                { icon: 'language', label: 'Language' },
+                { icon: 'briefcase', label: 'Work' },
+                { icon: 'laptop-code', label: 'Dev' },
+                { icon: 'dumbbell', label: 'Fitness' },
+                { icon: 'music', label: 'Music' },
+                { icon: 'palette', label: 'Art' },
+                { icon: 'heart', label: 'Health' },
+                { icon: 'pen-fancy', label: 'Writing' },
+                { icon: 'chart-line', label: 'Finance' },
+                { icon: 'gamepad', label: 'Gaming' },
+                { icon: 'star', label: 'General' }
+            ];
+            const colors = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+
+            const modal = document.createElement('div');
+            modal.id = 'topic-modal';
+            modal.className = 'topic-modal-overlay';
+            modal.innerHTML = `
+                <div class="topic-modal">
+                    <h3><i class="fas fa-plus-circle"></i> New Topic</h3>
+                    <div class="modal-field">
+                        <label>Topic Name</label>
+                        <input type="text" id="topic-name-input" class="form-input" placeholder="e.g. Physics, DSA, English..." autofocus>
+                    </div>
+                    <div class="modal-field">
+                        <label>Choose Icon</label>
+                        <div class="icon-picker-grid">
+                            ${icons.map((ic, i) => `
+                                <div class="icon-pick-btn ${i === 0 ? 'selected' : ''}" data-icon="${ic.icon}" title="${ic.label}">
+                                    <i class="fas fa-${ic.icon}"></i>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                    <div class="modal-actions">
+                        <button class="btn-secondary modal-cancel">Cancel</button>
+                        <button class="btn-primary modal-create">Create Topic</button>
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(modal);
+
+            let selectedIcon = icons[0].icon;
+
+            // Icon selection
+            modal.querySelectorAll('.icon-pick-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    modal.querySelectorAll('.icon-pick-btn').forEach(b => b.classList.remove('selected'));
+                    btn.classList.add('selected');
+                    selectedIcon = btn.getAttribute('data-icon');
+                    // Re-focus the name input after icon selection
+                    document.getElementById('topic-name-input').focus();
+                });
+            });
+
+            // Stop propagation on inner modal to prevent overlay dismiss
+            modal.querySelector('.topic-modal').addEventListener('click', (e) => e.stopPropagation());
+
+            // Cancel
+            modal.querySelector('.modal-cancel').addEventListener('click', () => modal.remove());
+            modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+
+            // Create
+            const createTopic = () => {
+                const name = document.getElementById('topic-name-input').value.trim();
+                if (!name) {
+                    document.getElementById('topic-name-input').style.borderColor = '#ef4444';
+                    return;
+                }
+                const newTopic = {
+                    id: Utils.uuid(),
+                    name: name,
+                    color: colors[this.data.topics.length % colors.length],
+                    icon: selectedIcon,
+                    time: 0
+                };
+                this.data.topics.push(newTopic);
+                Store.save(Store.KEYS.TOPICS, this.data.topics);
+                this.data.activeTopicId = newTopic.id;
+                modal.remove();
+                this.renderFocus();
+            };
+
+            modal.querySelector('.modal-create').addEventListener('click', createTopic);
+            document.getElementById('topic-name-input').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') createTopic();
+            });
+
+            // Focus the input
+            setTimeout(() => document.getElementById('topic-name-input').focus(), 100);
+        },
+
+        // ─── MONEY TAB EVENTS ───────────────────────────
+        bindMoneyEvents() {
+            const form = document.getElementById('transaction-form');
+            if (form) {
+                form.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    const desc = document.getElementById('trans-desc').value.trim();
+                    const amount = parseFloat(document.getElementById('trans-amount').value);
+                    const category = document.getElementById('trans-cat').value;
+
+                    if (desc && !isNaN(amount)) {
+                        const transaction = {
+                            id: Utils.uuid(),
+                            desc: desc,
+                            amount: amount,
+                            category: category,
+                            date: new Date().toISOString()
+                        };
+                        this.data.money.transactions.push(transaction);
+
+                        // Update today's spent (only negative amounts = expenses)
+                        if (amount < 0) {
+                            this.data.money.todaySpent = (this.data.money.todaySpent || 0) + Math.abs(amount);
+                        }
+
+                        Store.save(Store.KEYS.MONEY, this.data.money);
+                        this.renderTab('money');
+                    }
+                });
+            }
+
+            // DELETE TRANSACTION
+            document.querySelectorAll('.delete-trans').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = btn.getAttribute('data-id');
+                    this.data.money.transactions = this.data.money.transactions.filter(t => t.id !== id);
+                    Store.save(Store.KEYS.MONEY, this.data.money);
+                    this.renderTab('money');
+                });
+            });
+        },
+
+        // ─── EXTRA/MORE TAB EVENTS ──────────────────────
         bindExtraEvents() {
             const startPomo = document.getElementById('start-pomo');
             const resetPomo = document.getElementById('reset-pomo');
@@ -184,35 +461,75 @@ document.addEventListener('DOMContentLoaded', () => {
             this.updateTimerDisplay('pomo');
         },
 
+        // ─── SLEEP LOG EVENTS ───────────────────────────
         bindSleepEvents() {
             const form = document.getElementById('sleep-form');
             if (form) {
                 form.addEventListener('submit', (e) => {
                     e.preventDefault();
-                    const log = {
-                        id: Date.now(),
-                        bedtime: document.getElementById('bedtime').value,
-                        wakeup: document.getElementById('wakeup').value,
-                        date: new Date().toISOString()
-                    };
-                    this.data.sleep.logs.push(log);
-                    Store.save(Store.KEYS.SLEEP, this.data.sleep);
-                    this.renderTab('trackers');
+                    const bedtime = document.getElementById('bedtime').value;
+                    const wakeup = document.getElementById('wakeup').value;
+
+                    if (bedtime && wakeup) {
+                        const log = {
+                            id: Utils.uuid(),
+                            bedtime: bedtime,
+                            wakeup: wakeup,
+                            date: new Date().toISOString()
+                        };
+                        this.data.sleep.logs.push(log);
+                        Store.save(Store.KEYS.SLEEP, this.data.sleep);
+                        this.renderTab('trackers');
+                    }
                 });
             }
 
-            // Render history
+            // Render sleep history
+            this.renderSleepHistory();
+
+            // DELETE SLEEP LOG
+            document.querySelectorAll('.delete-sleep').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = btn.getAttribute('data-id');
+                    this.data.sleep.logs = this.data.sleep.logs.filter(l => l.id !== id);
+                    Store.save(Store.KEYS.SLEEP, this.data.sleep);
+                    this.renderTab('trackers');
+                });
+            });
+        },
+
+        renderSleepHistory() {
             const history = document.getElementById('sleep-history');
             if (history) {
-                history.innerHTML = this.data.sleep.logs.slice(-5).reverse().map(l => `
-                    <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
-                        <span style="font-size:0.8rem; opacity:0.7;">${new Date(l.date).toLocaleDateString()}</span>
-                        <span style="font-weight:500;">${l.bedtime} - ${l.wakeup}</span>
-                    </div>
-                `).join('');
+                const logs = this.data.sleep.logs.slice(-5).reverse();
+                if (logs.length === 0) {
+                    history.innerHTML = '<p style="opacity: 0.5; font-style: italic; font-size: 0.85rem;">No sleep logs yet. Start tracking your sleep!</p>';
+                } else {
+                    history.innerHTML = logs.map(l => {
+                        // Calculate duration
+                        const [bh, bm] = l.bedtime.split(':').map(Number);
+                        const [wh, wm] = l.wakeup.split(':').map(Number);
+                        let duration = (wh + wm / 60) - (bh + bm / 60);
+                        if (duration < 0) duration += 24;
+
+                        return `
+                        <div class="sleep-history-item">
+                            <div class="sleep-history-left">
+                                <span class="sleep-date">${new Date(l.date).toLocaleDateString()}</span>
+                                <span class="sleep-times">${l.bedtime} → ${l.wakeup}</span>
+                            </div>
+                            <div class="sleep-history-right">
+                                <span class="sleep-duration">${duration.toFixed(1)}h</span>
+                                <button class="delete-sleep" data-id="${l.id}"><i class="fas fa-times"></i></button>
+                            </div>
+                        </div>
+                    `;
+                    }).join('');
+                }
             }
         },
 
+        // ─── TIMER LOGIC ────────────────────────────────
         toggleTimer(type) {
             const timer = this.data.timers[type];
             timer.isRunning = !timer.isRunning;
@@ -226,7 +543,22 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (timer.remaining <= 0) {
                             clearInterval(this.timerIntervals[type]);
                             timer.isRunning = false;
-                            alert('Pomodoro session complete!');
+                            timer.remaining = 0;
+                            this.updateTimerDisplay(type);
+                            // Play notification sound effect
+                            try {
+                                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                                const oscillator = audioCtx.createOscillator();
+                                const gain = audioCtx.createGain();
+                                oscillator.connect(gain);
+                                gain.connect(audioCtx.destination);
+                                oscillator.frequency.value = 800;
+                                gain.gain.value = 0.3;
+                                oscillator.start();
+                                setTimeout(() => oscillator.stop(), 300);
+                            } catch (e) { /* ignore audio errors */ }
+                            alert('🎉 Pomodoro session complete! Great work!');
+                            return;
                         }
                     }
                     this.updateTimerDisplay(type);

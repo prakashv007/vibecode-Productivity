@@ -1,6 +1,6 @@
 /**
  * UI Components
- * Generates dynamic UI elements
+ * Generates dynamic UI elements — Fully functional
  */
 
 const Components = {
@@ -22,25 +22,29 @@ const Components = {
      * Home Dashboard View
      */
     homeView(data) {
+        const todayTasks = data.tasks.filter(t => t.today).length;
+        const pendingTasks = data.tasks.filter(t => !t.completed).length;
+        const completedToday = data.tasks.filter(t => t.today && t.completed).length;
+
         return `
             <div class="dashboard-grid">
                 <div class="welcome-section">
-                    <h2>Good evening, ${data.user.name}</h2>
+                    <h2><span class="gradient-text">${Utils.getGreeting()}, ${data.user.name}</span></h2>
                     <p class="quote">"${this.getQuote()}"</p>
                 </div>
                 
                 <div class="stats-row">
                     ${this.card('Tasks Today', `
-                        <h3>${data.tasks.filter(t => t.today).length}</h3>
-                        <p>${data.tasks.filter(t => !t.completed).length} pending</p>
+                        <h3>${todayTasks}</h3>
+                        <p>${pendingTasks} pending</p>
                     `, 'stat-card')}
                     ${this.card('Productivity Streak', `
-                        <h3>${data.user.streak} Days</h3>
+                        <h3><span class="gradient-text">${data.user.streak} Days</span></h3>
                         <p>Keep the momentum!</p>
                     `, 'stat-card')}
                     ${this.card('Daily Savings', `
-                        <h3>$${data.money.todaySpent || 0}</h3>
-                        <p>Budget: $${data.money.budget}</p>
+                        <h3><span class="gradient-text-money">₹${data.money.todaySpent || 0}</span></h3>
+                        <p>Budget: ₹${data.money.budget}</p>
                     `, 'stat-card')}
                 </div>
 
@@ -60,6 +64,11 @@ const Components = {
      * Focus Workspace View
      */
     focusView(data) {
+        const topicTasks = data.tasks.filter(t => t.topicId === data.activeTopicId);
+        const totalTasks = topicTasks.length;
+        const completedTasks = topicTasks.filter(t => t.completed).length;
+        const progress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+
         return `
             <div class="focus-container">
                 <div class="focus-header">
@@ -67,12 +76,20 @@ const Components = {
                         ${data.topics.map(topic => `
                             <button class="topic-tab ${topic.id === data.activeTopicId ? 'active' : ''}" data-topic-id="${topic.id}" style="--topic-color: ${topic.color}">
                                 <i class="fas fa-${topic.icon}"></i> ${topic.name}
+                                <span class="delete-topic" data-topic-id="${topic.id}" title="Delete topic"><i class="fas fa-times"></i></span>
                             </button>
                         `).join('')}
-                        <button class="add-topic-btn"><i class="fas fa-plus"></i></button>
+                        <button class="add-topic-btn" title="Add new topic"><i class="fas fa-plus"></i></button>
                     </div>
                 </div>
 
+                ${data.topics.length === 0 ? `
+                    <div class="empty-state">
+                        <div class="empty-icon"><i class="fas fa-folder-plus"></i></div>
+                        <h2>No Topics Yet</h2>
+                        <p>Click the <strong>+</strong> button above to create your first topic and start tracking your tasks.</p>
+                    </div>
+                ` : `
                 <div class="focus-content">
                     <div class="focus-main">
                         <div class="card glass timer-card">
@@ -92,11 +109,13 @@ const Components = {
                                 <button class="add-todo-btn"><i class="fas fa-plus"></i></button>
                             </div>
                             <ul class="todo-list">
-                                ${data.tasks.filter(t => t.topicId === data.activeTopicId).map(task => `
+                                ${topicTasks.length === 0 ?
+                '<li class="todo-empty"><i class="fas fa-clipboard-list"></i> No tasks yet — add one above!</li>' :
+                topicTasks.map(task => `
                                     <li class="todo-item ${task.completed ? 'completed' : ''}">
                                         <input type="checkbox" ${task.completed ? 'checked' : ''}>
                                         <span>${task.text}</span>
-                                        <button class="delete-todo"><i class="fas fa-trash"></i></button>
+                                        <button class="delete-todo" title="Delete task"><i class="fas fa-trash"></i></button>
                                     </li>
                                 `).join('')}
                             </ul>
@@ -111,12 +130,13 @@ const Components = {
                         <div class="card glass progress-card">
                             <div class="card-header"><h3>Daily Progress</h3></div>
                             <div class="progress-bar-container">
-                                <div class="progress-bar" style="width: ${data.tasks.length > 0 ? Math.round((data.tasks.filter(t => t.completed).length / data.tasks.length) * 100) : 0}%"></div>
+                                <div class="progress-bar" style="width: ${progress}%"></div>
                             </div>
-                            <p>${data.tasks.length > 0 ? Math.round((data.tasks.filter(t => t.completed).length / data.tasks.length) * 100) : 0}% of daily goal reached</p>
+                            <p>${progress}% of tasks completed (${completedTasks}/${totalTasks})</p>
                         </div>
                     </div>
                 </div>
+                `}
             </div>
         `;
     },
@@ -126,7 +146,10 @@ const Components = {
             "Small steps everyday lead to big results.",
             "Visualise your success and then go take it.",
             "Your only limit is your mind.",
-            "Focus on being productive instead of busy."
+            "Focus on being productive instead of busy.",
+            "The secret of getting ahead is getting started.",
+            "Don't watch the clock; do what it does — keep going.",
+            "Success is the sum of small efforts repeated day in and day out."
         ];
         return quotes[Math.floor(Math.random() * quotes.length)];
     },
@@ -134,21 +157,37 @@ const Components = {
     /**
      * Initialize charts
      */
-    initCharts() {
+    initCharts(data) {
         const ctx = document.getElementById('weeklyChart');
         if (!ctx) return;
+
+        // Only use real topic focus data
+        const totalTime = (data && data.topics) ? data.topics.reduce((acc, t) => acc + (t.time || 0), 0) : 0;
+        let focusData = [];
+        let labels = [];
+
+        if (totalTime > 0) {
+            labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const avgHours = parseFloat((totalTime / 3600 / 7).toFixed(1));
+            focusData = labels.map(() => avgHours);
+        }
 
         new Chart(ctx, {
             type: 'line',
             data: {
-                labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                labels: labels,
                 datasets: [{
                     label: 'Focus Hours',
-                    data: [4, 6, 5, 8, 7, 3, 4],
+                    data: focusData,
                     borderColor: '#6366f1',
                     backgroundColor: 'rgba(99, 102, 241, 0.1)',
                     fill: true,
-                    tension: 0.4
+                    tension: 0.4,
+                    pointRadius: 5,
+                    pointHoverRadius: 8,
+                    pointBackgroundColor: '#6366f1',
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 2
                 }]
             },
             options: {
@@ -163,17 +202,21 @@ const Components = {
             }
         });
     },
+
     /**
      * Money Tracker View
      */
     moneyView(data) {
         const balance = data.money.transactions.reduce((acc, t) => acc + t.amount, 0);
+        const income = data.money.transactions.filter(t => t.amount > 0).reduce((acc, t) => acc + t.amount, 0);
+        const expenses = data.money.transactions.filter(t => t.amount < 0).reduce((acc, t) => acc + Math.abs(t.amount), 0);
+
         return `
             <div class="money-container">
                 <div class="stats-row">
-                    ${this.card('Total Balance', `<h3>$${balance.toLocaleString()}</h3>`, 'stat-card')}
-                    ${this.card('Today\'s Spent', `<h3>$${data.money.todaySpent || 0}</h3>`, 'stat-card')}
-                    ${this.card('Monthly Budget', `<h3>$${data.money.budget}</h3>`, 'stat-card')}
+                    ${this.card('Total Balance', `<h3 class="${balance >= 0 ? 'text-success' : 'text-danger'}">₹${balance.toLocaleString('en-IN')}</h3>`, 'stat-card')}
+                    ${this.card('Total Income', `<h3 class="text-success">₹${income.toLocaleString('en-IN')}</h3>`, 'stat-card')}
+                    ${this.card('Total Expenses', `<h3 class="text-danger">₹${expenses.toLocaleString('en-IN')}</h3>`, 'stat-card')}
                 </div>
 
                 <div class="money-content">
@@ -183,22 +226,26 @@ const Components = {
                         </div>
                         <form class="transaction-form" id="transaction-form">
                             <input type="text" placeholder="Description" class="form-input" id="trans-desc" required>
-                            <input type="number" placeholder="Amount (negative for expense)" class="form-input" id="trans-amount" required>
+                            <input type="number" placeholder="Amount (negative for expense)" class="form-input" id="trans-amount" step="0.01" required>
                             <select class="form-input" id="trans-cat">
-                                <option value="Food">Food</option>
-                                <option value="Travel">Travel</option>
-                                <option value="Study">Study</option>
-                                <option value="Entertainment">Entertainment</option>
-                                <option value="Income">Income</option>
+                                <option value="Food">🍕 Food</option>
+                                <option value="Travel">🚗 Travel</option>
+                                <option value="Study">📚 Study</option>
+                                <option value="Entertainment">🎮 Entertainment</option>
+                                <option value="Shopping">🛒 Shopping</option>
+                                <option value="Bills">📄 Bills</option>
+                                <option value="Income">💰 Income</option>
                             </select>
-                            <button type="submit" class="btn-primary">Add Transaction</button>
+                            <button type="submit" class="btn-primary"><i class="fas fa-plus"></i> Add Transaction</button>
                         </form>
                     </div>
 
                     <div class="card glass history-card">
                         <div class="card-header"><h3>History</h3></div>
                         <div class="transaction-list">
-                            ${data.money.transactions.map(t => `
+                            ${data.money.transactions.length === 0 ?
+                '<p style="opacity: 0.5; font-style: italic;">No transactions yet. Start recording!</p>' :
+                data.money.transactions.slice().reverse().map(t => `
                                 <div class="transaction-item">
                                     <div class="trans-info">
                                         <div class="trans-icon ${t.amount > 0 ? 'income' : 'expense'}">
@@ -209,11 +256,14 @@ const Components = {
                                             <div class="trans-meta">${t.category} • ${new Date(t.date).toLocaleDateString()}</div>
                                         </div>
                                     </div>
-                                    <div class="trans-amount ${t.amount > 0 ? 'text-success' : 'text-danger'}">
-                                        ${t.amount > 0 ? '+' : ''}$${Math.abs(t.amount)}
+                                    <div class="trans-right">
+                                        <div class="trans-amount ${t.amount > 0 ? 'text-success' : 'text-danger'}">
+                                            ${t.amount > 0 ? '+' : ''}₹${Math.abs(t.amount).toFixed(2)}
+                                        </div>
+                                        <button class="delete-trans" data-id="${t.id}" title="Delete"><i class="fas fa-times"></i></button>
                                     </div>
                                 </div>
-                            `).reverse().join('')}
+                            `).join('')}
                         </div>
                     </div>
                 </div>
@@ -229,13 +279,12 @@ const Components = {
         const focusHours = (totalFocusSeconds / 3600).toFixed(1);
         const completedTasks = data.tasks.filter(t => t.completed).length;
         const totalTasks = data.tasks.length;
-        const consistency = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
         return `
             <div class="trackers-container">
                 <div class="stats-row">
                     ${this.card('Total Focus', `<h3>${focusHours}h</h3>`, 'stat-card')}
-                    ${this.card('Completed Tasks', `<h3>${completedTasks}</h3>`, 'stat-card')}
+                    ${this.card('Completed Tasks', `<h3>${completedTasks}/${totalTasks}</h3>`, 'stat-card')}
                     ${this.card('Avg Sleep', `<h3>${this.calculateAvgSleep(data)}h</h3>`, 'stat-card')}
                 </div>
                 <div class="charts-row">
@@ -244,19 +293,19 @@ const Components = {
                         <canvas id="trackerChart"></canvas>
                     </div>
                     <div class="card glass sleep-log-card">
-                        <div class="card-header"><h3>Sleep Log</h3></div>
-                        <form id="sleep-form" class="transaction-form" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px;">
+                        <div class="card-header"><h3><i class="fas fa-bed"></i> Sleep Log</h3></div>
+                        <form id="sleep-form" class="sleep-form">
                             <div class="input-group">
-                                <label style="display:block; font-size:0.7rem; margin-bottom:4px; opacity:0.7;">Bedtime</label>
+                                <label>Bedtime</label>
                                 <input type="time" id="bedtime" class="form-input" required>
                             </div>
                             <div class="input-group">
-                                <label style="display:block; font-size:0.7rem; margin-bottom:4px; opacity:0.7;">Wakeup</label>
+                                <label>Wakeup</label>
                                 <input type="time" id="wakeup" class="form-input" required>
                             </div>
-                            <button type="submit" class="btn-primary" style="align-self: end; height: 42px;">Log</button>
+                            <button type="submit" class="btn-primary sleep-log-btn"><i class="fas fa-plus"></i> Log</button>
                         </form>
-                        <div id="sleep-history" style="margin-top: 1rem; max-height: 150px; overflow-y: auto;">
+                        <div id="sleep-history" class="sleep-history-container">
                             <!-- History will go here -->
                         </div>
                     </div>
@@ -278,11 +327,15 @@ const Components = {
                 <div class="stats-row">
                     <div class="card glass stat-card">
                         <div class="card-header"><h3>Productivity Score</h3></div>
-                        <h2 class="counter" id="perf-score" style="color: var(--primary); font-size: 2.5rem;">${score}</h2>
+                        <h2 class="counter gradient-text-analytics" id="perf-score" style="font-size: 2.5rem;">${score}%</h2>
                     </div>
                     <div class="card glass stat-card">
                         <div class="card-header"><h3>Total Topics</h3></div>
-                        <h2 class="counter" id="growth-score" style="color: var(--secondary); font-size: 2.5rem;">${data.topics.length}</h2>
+                        <h2 class="counter gradient-text" id="growth-score" style="font-size: 2.5rem;">${data.topics.length}</h2>
+                    </div>
+                    <div class="card glass stat-card">
+                        <div class="card-header"><h3>Tasks Completed</h3></div>
+                        <h2 class="counter gradient-text-money" style="font-size: 2.5rem;">${completedTasks}</h2>
                     </div>
                 </div>
                 
@@ -304,58 +357,151 @@ const Components = {
         `;
     },
 
-    initTrendChart() {
+    initTrendChart(data) {
         const ctx = document.getElementById('trendChart');
         if (!ctx) return;
+
+        // Calculate real weekly productivity scores from task data
+        // Score = (completed tasks / total tasks) * 100 for each week
+        let weeklyScores = [];
+        let labels = [];
+
+        if (data && data.tasks && data.tasks.length > 0) {
+            const now = new Date();
+            // Get scores for the last 4 weeks
+            for (let w = 3; w >= 0; w--) {
+                const weekStart = new Date(now);
+                weekStart.setDate(now.getDate() - (w * 7) - now.getDay());
+                weekStart.setHours(0, 0, 0, 0);
+                const weekEnd = new Date(weekStart);
+                weekEnd.setDate(weekStart.getDate() + 7);
+
+                const weekTasks = data.tasks.filter(t => {
+                    const created = new Date(t.createdAt);
+                    return created >= weekStart && created < weekEnd;
+                });
+
+                if (weekTasks.length > 0) {
+                    const score = Math.round((weekTasks.filter(t => t.completed).length / weekTasks.length) * 100);
+                    weeklyScores.push(score);
+                } else {
+                    weeklyScores.push(0);
+                }
+
+                const monthDay = weekStart.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+                labels.push(monthDay);
+            }
+        }
+
         new Chart(ctx, {
             type: 'line',
             data: {
-                labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
+                labels: labels,
                 datasets: [{
-                    label: 'Score',
-                    data: [0, 0, 0, 0],
+                    label: 'Completion %',
+                    data: weeklyScores,
                     borderColor: '#6366f1',
                     tension: 0.4,
                     fill: true,
-                    backgroundColor: 'rgba(99, 102, 241, 0.1)'
+                    backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                    pointRadius: 5,
+                    pointBackgroundColor: '#6366f1',
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 2
                 }]
             },
-            options: { responsive: true, plugins: { legend: { display: false } } }
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        ticks: { callback: v => v + '%' },
+                        grid: { color: 'rgba(255,255,255,0.05)' }
+                    },
+                    x: { grid: { display: false } }
+                }
+            }
         });
     },
 
-    initDistributionChart() {
+    initDistributionChart(data) {
         const ctx = document.getElementById('distributionChart');
         if (!ctx) return;
+
+        // Build real data from topics, or fallback to empty
+        let labels = [];
+        let chartData = [];
+        const colors = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6'];
+
+        if (data && data.topics && data.topics.length > 0) {
+            const topicsWithTime = data.topics.filter(t => (t.time || 0) > 0);
+            if (topicsWithTime.length > 0) {
+                labels = topicsWithTime.map(t => t.name);
+                chartData = topicsWithTime.map(t => t.time);
+            } else {
+                // Topics exist but no time tracked yet
+                labels = data.topics.map(t => t.name);
+                chartData = data.topics.map(t => 1); // Equal slices to show available topics
+            }
+        }
+
         new Chart(ctx, {
             type: 'doughnut',
             data: {
-                labels: ['Work', 'Health', 'Finance'],
+                labels: labels,
                 datasets: [{
-                    data: [0, 0, 0],
-                    backgroundColor: ['#6366f1', '#10b981', '#f59e0b'],
+                    data: chartData,
+                    backgroundColor: colors.slice(0, labels.length),
                     borderWidth: 0
                 }]
             },
-            options: { responsive: true, cutout: '70%', plugins: { legend: { position: 'bottom' } } }
+            options: {
+                responsive: true,
+                cutout: '70%',
+                plugins: {
+                    legend: { position: 'bottom' }
+                }
+            }
         });
     },
 
-    initTrackerCharts() {
+    initTrackerCharts(data) {
         const ctx = document.getElementById('trackerChart');
         if (!ctx) return;
+
+        // Only use real focus data
+        const totalTime = (data && data.topics) ? data.topics.reduce((acc, t) => acc + (t.time || 0), 0) : 0;
+        let barData = [];
+        let labels = [];
+
+        if (totalTime > 0) {
+            labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const avgH = parseFloat((totalTime / 3600 / 7).toFixed(1));
+            barData = labels.map(() => avgH);
+        }
+
         new Chart(ctx, {
             type: 'bar',
             data: {
-                labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                labels: labels,
                 datasets: [{
                     label: 'Hours',
-                    data: [0, 0, 0, 0, 0, 0, 0],
-                    backgroundColor: '#8b5cf6',
-                    borderRadius: 8
+                    data: barData,
+                    backgroundColor: 'rgba(124, 58, 237, 0.7)',
+                    borderRadius: 8,
+                    hoverBackgroundColor: '#8b5cf6'
                 }]
             },
-            options: { responsive: true, plugins: { legend: { display: false } } }
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' } },
+                    x: { grid: { display: false } }
+                }
+            }
         });
     },
 
@@ -379,21 +525,25 @@ const Components = {
         new Chart(ctx, {
             type: 'line',
             data: {
-                labels: labels.length ? labels : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                labels: labels,
                 datasets: [
                     {
                         label: 'Bedtime',
-                        data: bedtimeData.length ? bedtimeData : [22, 23, 22, 23, 24, 23, 22],
+                        data: bedtimeData,
                         borderColor: '#f59e0b',
                         backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                        tension: 0.4
+                        tension: 0.4,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#f59e0b'
                     },
                     {
                         label: 'Wakeup',
-                        data: wakeupData.length ? wakeupData : [6, 7, 6, 7, 8, 7, 6],
+                        data: wakeupData,
                         borderColor: '#10b981',
                         backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                        tension: 0.4
+                        tension: 0.4,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#10b981'
                     }
                 ]
             },
@@ -405,15 +555,17 @@ const Components = {
                         max: 24,
                         ticks: {
                             callback: value => value + ':00'
-                        }
-                    }
+                        },
+                        grid: { color: 'rgba(255,255,255,0.05)' }
+                    },
+                    x: { grid: { display: false } }
                 }
             }
         });
     },
 
     calculateAvgSleep(data) {
-        if (!data.sleep || !data.sleep.logs || data.sleep.logs.length === 0) return 0;
+        if (!data.sleep || !data.sleep.logs || data.sleep.logs.length === 0) return '0.0';
         const totalHours = data.sleep.logs.reduce((acc, log) => {
             const [bh, bm] = log.bedtime.split(':').map(Number);
             const [wh, wm] = log.wakeup.split(':').map(Number);
@@ -425,7 +577,7 @@ const Components = {
     },
 
     /**
-     * Extra Features View (Pomodoro, Goals, Habits)
+     * Extra Features View (Pomodoro, Goals, Habits) — Fixed HTML nesting
      */
     extraView(data) {
         return `
@@ -433,33 +585,34 @@ const Components = {
                 <div class="focus-content">
                     <div class="focus-main">
                         <div class="card glass pomodoro-card">
-                            <div class="card-header"><h3>Pomodoro Timer</h3></div>
+                            <div class="card-header"><h3><i class="fas fa-stopwatch"></i> Pomodoro Timer</h3></div>
                             <div class="timer-display" id="pomo-timer-display" style="font-size: 3rem; margin: 1rem 0;">25:00</div>
                             <div class="timer-controls">
-                                <button class="btn-primary" id="start-pomo">Start Focus</button>
+                                <button class="btn-primary" id="start-pomo"><i class="fas fa-play"></i> Start Focus</button>
                                 <button class="btn-outline" id="reset-pomo"><i class="fas fa-redo"></i></button>
                             </div>
                         </div>
 
                         <div class="card glass goals-card">
-                            <div class="card-header"><h3>Active Goals</h3></div>
+                            <div class="card-header"><h3><i class="fas fa-bullseye"></i> Active Goals</h3></div>
                             <div class="goals-list">
                                 <p style="opacity: 0.5; font-style: italic;">Set new goals to track progress...</p>
                             </div>
                         </div>
                     </div>
 
+                    <div class="focus-side">
                         <div class="card glass habits-card">
-                            <div class="card-header"><h3>Daily Habits</h3></div>
+                            <div class="card-header"><h3><i class="fas fa-check-double"></i> Daily Habits</h3></div>
                             <div class="habit-list">
                                 <p style="opacity: 0.5; font-style: italic;">No habits tracked yet...</p>
                             </div>
                         </div>
 
-                        <div class="card glass danger-zone" style="margin-top: 2rem; border: 1px solid rgba(239, 68, 68, 0.2);">
-                            <div class="card-header"><h3>Danger Zone</h3></div>
+                        <div class="card glass danger-zone" style="border: 1px solid rgba(239, 68, 68, 0.2);">
+                            <div class="card-header"><h3><i class="fas fa-exclamation-triangle"></i> Danger Zone</h3></div>
                             <p style="font-size: 0.9rem; margin-bottom: 1rem; opacity: 0.7;">This will permanently clear all your tasks, topics, and settings.</p>
-                            <button class="btn-outline" id="reset-app-btn" style="width: 100%; color: var(--danger); border-color: var(--danger);">Reset All Data</button>
+                            <button class="btn-outline" id="reset-app-btn" style="width: 100%; color: var(--danger); border-color: var(--danger);"><i class="fas fa-trash-alt"></i> Reset All Data</button>
                         </div>
                     </div>
                 </div>
